@@ -1,0 +1,157 @@
+def validateMove(board:Board, player:Stone, coord:Coord2D,lstOpenCoords:List[Coord2D]): List[Coord2D] = {
+    val (x, y) = coord
+    val opponentStone = getOpponentStone(player)
+
+    val border = board.length
+
+    val neighbors = List((x - 1, y),(x + 1, y),(x, y - 1), (x, y + 1)).filter { case (nx, ny) =>
+      nx >= 0 && nx < border && ny >= 0 && ny < border
+    }
+
+    val neighborStones = neighbors map (n => board(n._2)(n._1))
+    val newRow = board(coord._1).updated(coord._2, player)
+    val newBoard = board.updated(coord._1, newRow)
+
+    if (neighborStones.nonEmpty && neighborStones.forall(_ == opponentStone)) {
+      lstOpenCoords.filterNot(_ == coord)
+    } else {
+      lstOpenCoords
+    }
+
+  }
+
+  def isSurrounded(lst: List[(Coord2D, Stone)], coord: Coord2D, player: Stone, border: Int): Boolean = {
+      def getNeighbors(c: Coord2D): List[Coord2D] =
+        List((c._1 - 1, c._2), (c._1 + 1, c._2), (c._1, c._2 - 1), (c._1, c._2 + 1)).filter { case (nx, ny) =>
+          nx >= 0 && nx < border && ny >= 0 && ny < border
+        }
+
+      def surround(lst1: List[(Coord2D, Stone)], toVisit: List[Coord2D], visited: List[(Coord2D, Stone)]): List[(Coord2D, Stone)] =
+        toVisit match {
+          case Nil => visited
+          case c :: rest if visited.exists(_._1 == c) => surround(lst1, rest, visited) // Fix: Checking for coordinate match
+          case c :: rest =>
+            val neighbors = getNeighbors(c).flatMap(n => lst1.find(_._1 == n).map(_._1)) // Fix: Extracting only coordinates
+            val newVisited = (c, player) :: visited
+            surround(lst1, rest ++ neighbors.diff(visited.map(_._1)), newVisited)
+        }
+
+      def areSurrounded(group: List[(Coord2D, Stone)], lst2: List[(Coord2D, Stone)]): Boolean =
+        group.forall { case (c, _) =>
+          getNeighbors(c).forall(neigh => lst2.exists(_._1 == neigh))
+        }
+
+      val neighbors = surround(lst, List(coord), Nil)
+      areSurrounded(neighbors, lst)
+    }
+
+    def getPiecesWithCords(board:Board): List[(Coord2D,Stone)] = {
+        def iterateX(rows: List[List[Stone]], y: Int): List[(Coord2D,Stone)] = rows match {
+          case Nil => Nil
+          case row :: rest => iterateY(row, 0, y) ::: iterateX(rest, y + 1)
+        }
+        def iterateY(cols: List[Stone], x: Int, y: Int): List[(Coord2D,Stone)] = cols match {
+          case Nil => Nil
+          case s :: rest => if(s == Stone.Empty) iterateY(rest, x + 1, y) else ((x,y),s) :: iterateY(rest,x+1,y)
+        }
+        iterateX(board,0)
+      }
+
+      def getRandomfromFile(file: File, r: MyRandom): MyRandom = {
+          if (file.exists()) {
+            try {
+              val scanner = new Scanner(file)
+              val oldSeed = scanner.nextLong()
+              scanner.close()
+
+              val (newSeed, updatedRandom) = MyRandom(oldSeed).nextInt
+
+              val writer = new PrintWriter(file)
+              writer.println(newSeed)
+              writer.close()
+
+              updatedRandom
+            } catch {
+              case e: IOException =>
+                println(s"Error reading the file: ${e.getMessage}")
+                r
+            }
+          } else {
+            val (randomNumber, nextRandom) = r.nextInt
+            try {
+              val writer = new PrintWriter(file)
+              writer.println(randomNumber)
+              writer.close()
+            } catch {
+              case e: IOException => println(s"Error writing the file: ${e.getMessage}")
+            }
+            nextRandom
+          }
+        }
+
+        @tailrec
+          def mainLoop(board:Board, r:MyRandom,player:Stone,lstOpenCoords:List[Coord2D],fileLoad:Boolean, captures: (Int,Int)): Unit = {
+            if (!fileLoad) {
+              val filePath = "random_number.txt"
+              val file = new File(filePath)
+                val newRandom = IO_Utils.getRandomfromFile(file, r)
+                mainLoop(board, newRandom, player, lstOpenCoords,!fileLoad,captures)
+            } else {
+              if (board.isEmpty) {
+                IO_Utils.chooseBoardSize()
+                val n = Integer.parseInt(IO_Utils.getUserInput())
+                val newBoard = IO_Utils.createBoard(n)
+                val newList = IO_Utils.generateCombinations(newBoard)
+                mainLoop(newBoard,r,player,newList,fileLoad,captures)
+              } else {
+                IO_Utils.promptRow()
+                val x = IO_Utils.getUserInputInt().getOrElse(0)
+                IO_Utils.promptColumn()
+                val y = IO_Utils.getUserInputInt().getOrElse(0)
+                val player1 = play(board, player, (x, y), lstOpenCoords)
+                  if (player1._1.isEmpty) {
+                    IO_Utils.invalidMove((x, y))
+                    mainLoop(board, r, player, lstOpenCoords, fileLoad,captures)
+                  } else {
+                      val (capBoard,p) = captureGroupStones(player1._1.get,player)
+                      IO_Utils.printGameBoard(capBoard)
+                      val (newBoard, r1, newList) = playRandomly(capBoard, r, getOpponentStone(player), player1._2, randomMove)
+                    val (capBoardBot,pp) = captureGroupStones(newBoard,getOpponentStone(player))
+                      if(newList.isEmpty){
+                        return
+                      }
+
+                      IO_Utils.printGameBoard(capBoardBot)
+                      mainLoop(capBoardBot, r1, player, newList, fileLoad, (captures._1+p,captures._2+pp))
+                  }
+                }
+              }
+            }
+
+
+
+
+            val allGroups = opponentCords.foldRight(List[List[Coord2D]]()) { (x, r) =>
+                    getGroup(board, List(), x, opponent) :: r
+                  }
+
+                  val uniqueGroups = uniqueGroup(allGroups)
+
+                  val allNeighbors = uniqueGroups.foldRight(List[Coord2D]()) { (group, acc) =>
+                    group.foldRight(acc) { (coord, innerAcc) =>
+                      getNeighbors(board, coord) ::: innerAcc
+                    }
+                  }
+
+                  val uniqueNeighbors = allNeighbors.foldRight(List[Coord2D]()) { (coord, acc) =>
+                    if (acc.contains(coord)) acc else coord :: acc
+                  }
+
+                  val moves = uniqueNeighbors.foldRight(List[Coord2D]()) { (coord, acc) =>
+                    val (x, y) = coord
+                    if (x >= 0 && x < board.length && y >= 0 && y < board.length && board(x)(y) == Stone.Empty) {
+                      coord :: acc
+                    } else {
+                      acc
+                    }
+                  }
